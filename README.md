@@ -26,6 +26,37 @@ The first build needs Internet access to Google's Android Maven repository, Mave
 
 The APK is `app/build/outputs/apk/debug/app-debug.apk`. Unit-test reports are under `app/build/reports/tests/testDebugUnitTest/`. Lint results are under `app/build/reports/lint-results-debug.html`. The debug APK is for testing, not a signed store release.
 
+## Build and download the APK on GitHub (no Android Studio needed)
+
+The **Android build** workflow in `.github/workflows/android-build.yml` runs JVM unit tests, Android lint, and a debug APK build. It runs automatically on pushes to `main` and pull requests targeting `main`, and supports manual runs. The runner uses Ubuntu 24.04, Temurin JDK 21, Android SDK Platform 35 / Build Tools 35.0.0, and this project's Gradle wrapper. Actions are pinned to exact commits; the workflow token has read-only repository access and no application secrets are required.
+
+### Run the workflow
+
+1. Merge the workflow pull request into `main`. Manual execution becomes available once the workflow exists on the default branch; the pull request itself can run the automatic PR check before merging.
+2. Open the connected GitHub repository in a browser and select **Actions**.
+3. Select **Android build** in the workflow list.
+4. Click **Run workflow**, choose `main`, and click the green **Run workflow** button. A push to `main` also starts a run automatically.
+5. Open the new run and wait for the **Build, test, and package** job to finish successfully (green). If a step is red, open it to read its error. Tests, lint errors, build failures, and a missing/empty APK fail the job; APK upload only happens after the checks succeed.
+
+### Download the APK
+
+1. Sign in to GitHub with access to the repository and open **Actions → Android build**.
+2. Select a successful run for the branch/commit you want. Check that **Upload debug APK** succeeded; a local cloud build alone does not create a GitHub artifact.
+3. Scroll to **Artifacts** at the bottom of that run's summary.
+4. Click **RecipeBook-Debug-APK** to download its ZIP file.
+5. Extract the ZIP. Inside is **app-debug.apk**.
+
+Artifacts are requested for **30 days** of retention. Expired or deleted artifacts must be rebuilt with another workflow run. This setup does not itself prove that a GitHub-hosted run has succeeded; the APK is downloadable from Actions only after a run successfully uploads it. If artifacts are missing, check the upload step rather than assuming the build finished.
+
+### Install on your Android phone
+
+1. Use an Android 8.0 (API 26) or newer phone. Download and extract the artifact on the phone, or transfer `app-debug.apk` from your computer using USB or a file-sharing method you trust.
+2. Open `app-debug.apk` using the phone's Files app.
+3. If Android prompts you, allow **Install unknown apps** for the browser or Files app you used (the exact wording varies by phone), then return and tap **Install**. You can turn this permission off afterward.
+4. Open **RecipeBook** and try Import Recipe with an Instagram, YouTube/Shorts, or Pinterest HTTPS link. You can also choose RecipeBook from another app's Share Sheet. Day 1 checks the link locally; it does not download or extract a recipe.
+
+This is a debug build for testing, not a Play Store release. Each fresh GitHub runner may create a different debug signing key. If Android refuses to update an older RecipeBook install because its signature differs, uninstall the old debug app first, then install the new APK. Uninstalling removes any app data; do not do this if you need to preserve it.
+
 ## Quick phone/emulator checks
 
 After installing with Android Studio or `adb install -r app/build/outputs/apk/debug/app-debug.apk`:
