@@ -4,7 +4,7 @@ package com.recipebook.data
 data class RecipeLink(val url: String, val platform: RecipePlatform)
 
 enum class RecipePlatform(val displayName: String) {
-    INSTAGRAM("Instagram"), YOUTUBE("YouTube"), PINTEREST("Pinterest")
+    INSTAGRAM("Instagram"), YOUTUBE("YouTube"), PINTEREST("Pinterest"), WEBSITE("Recipe website")
 }
 
 sealed interface LinkValidation {

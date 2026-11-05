@@ -1,6 +1,10 @@
-# Optional official-API service
+# RecipeBook backend — Render free prototype
 
-The app now attempts automatic import first. This single-user gateway (or a compatible deployed service) is required for live automatic imports; local catalogue actions and pasted-text fallback still work without it. It is implemented but is **not deployed or verified against live platform accounts**. Provider tests use clearly identified mocked API responses; HTTP boundary tests run a real local server.
+**Not deployed. No live URL or successful live recipe import is verified.**
+
+Follow [the complete owner deployment guide](../docs/RENDER_DEPLOYMENT.md) for Render account/GitHub authorization, the free Blueprint, secure variables, HTTPS verification and the gated APK workflow. The production entry point is `server.wsgi:application`; the old loopback handler is for local development. No paid service is enabled.
+
+Approved public recipe websites are now supported through `server.website`: exact permitted hostnames in `RECIPEBOOK_WEBSITE_HOSTS`, robots compliance, pinned public DNS/TLS, bounded HTML/JSON-LD, no redirects or protected-content bypass. Recipe quantities/units are preserved as source text. Inherited egress proxies are not bypassed; website access fails closed there. The Render live test must verify the actual host route.
 
 ## Access and platform limits
 
@@ -22,7 +26,7 @@ Official documentation (review current API versions, permissions, terms and pric
 
 ## Local setup
 
-Python 3.10+ is sufficient; there are no third-party Python dependencies or paid AI calls. From the repository root:
+Local development/adapters use Python 3.10+. Render uses pinned Python 3.12.16 and checksum-pinned Gunicorn 26.2.0 from requirements.txt; there are no paid AI calls. From the repository root:
 
 ```sh
 python3 -m unittest discover -s server/tests -v
@@ -40,10 +44,10 @@ Run the service on loopback `127.0.0.1:8080` (or `PORT`). `/health` is a process
 
 A real HTTPS hostname with a valid certificate and reverse proxy is required before Android can use this service. The Android app explicitly rejects cleartext endpoints and does not follow backend redirects with its token. Never put this development HTTP listener on a public interface, disable TLS verification, or send platform tokens through the Android app. Enter only a service URL you trust; Android will send the source link to it when you explicitly request automatic import. Pasted fallback text stays on-device. Sharing a link is an explicit automatic import action and can contact the configured service.
 
-`nginx.example.conf` illustrates TLS termination, a small body limit, rate limiting, and no request access logs. Replace its hostname and certificate paths and deploy under a supervised process/container. This repository does not provision hosting, DNS, certificates, a user identity system, credential refresh, monitoring or a public multi-user production service. For multiple users, replace the shared single-user service token with verified per-user OAuth/OIDC access and ownership-scoped platform grants. Add abuse protection, API quotas, resource limits, safe monitoring, and provider-specific retention/deletion procedures before public hosting.
+`nginx.example.conf` illustrates TLS termination, a small body limit, rate limiting, and no request access logs. Replace its hostname and certificate paths and deploy under a supervised process/container. The Render Blueprint prepares managed HTTPS hosting once the owner authorizes deployment, but no service is provisioned here. A user identity system, credential refresh, monitoring and public multi-user operation remain outside this private prototype. For multiple users, replace the shared single-user service token with verified per-user OAuth/OIDC access and ownership-scoped platform grants. Add abuse protection, API quotas, resource limits, safe monitoring, and provider-specific retention/deletion procedures before public hosting.
 
 The gateway bounds request/response sizes, timeouts and Instagram pagination; uses constant-time token comparisons; rejects lookalike/credential-bearing/custom-port URLs; constructs requests only to fixed official API hosts; refuses redirects; rate-limits its single-user endpoint; and does not log request bodies, source text, URLs or tokens. It never follows external links in captions, Pin links, or provider pagination URLs. Image references are not fetched by the server and are returned only with explicit rights configuration; Android loads them only after the user opts in.
 
 Hosting and bandwidth may cost money. APIs have changing quotas, app-review/permission requirements, and possible commercial terms; no unlimited/free service is promised. There is no AI provider or AI charge. If you do not operate/configure a service, automatic attempts will clearly fail as unconfigured; the user may then choose the manual fallback.
 
-For a managed cloud deployment, allow only required HTTPS destinations (`www.googleapis.com`, `api.pinterest.com`, `graph.instagram.com`) through the supported environment settings, and configure credentials securely on the **server**. Those domains and credentials are not configured in this development environment, so live requests cannot be claimed as tested.
+For a managed cloud deployment, allow only required HTTPS destinations (`www.googleapis.com`, `api.pinterest.com`, `graph.instagram.com`) through the supported environment settings, and configure credentials securely on the **server**. Those domains and credentials are not configured in this development environment, so live requests cannot be claimed as tested. The website connector is deliberately unavailable under an unspecified proxy instead of bypassing it.

@@ -52,6 +52,14 @@ class RecipeDatabaseTest {
         assertTrue(repo.observe("").first().isEmpty())
     }
 
+    @Test fun `website metadata preserves source quantities units and servings in Room`() = runBlocking {
+        val source = RecipeLink("https://www.example.com/recipes/rice", RecipePlatform.WEBSITE)
+        val parsed = RecipeTextParser().parse("""{"@type":"Recipe","name":"Rice","recipeIngredient":["1½ cups rice","2 cups water"],"recipeInstructions":["Simmer until cooked."],"recipeYield":"2 servings"}""", source, method = "Website structured recipe metadata")
+        val id = repo.save(parsed)
+        assertEquals(parsed, db.recipes().get(id)!!.toDraft())
+        assertEquals("2 servings", repo.observe("rice").first().single().servings)
+    }
+
     @Test fun `insert and query preserve recipe quantities instructions attribution`() = runBlocking {
         val id = repo.save(draft)
         assertTrue(id > 0)

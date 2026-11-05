@@ -3,6 +3,7 @@ package com.recipebook.data
 import java.net.URI
 import java.net.URISyntaxException
 import java.util.Locale
+import java.net.URLDecoder
 
 /** Exact host allowlist: suffix checks would admit deceptive subdomains. */
 class RecipeLinkValidator {
@@ -36,8 +37,15 @@ class RecipeLinkValidator {
         }
         val host = uri.host?.lowercase(Locale.ROOT)
             ?: return invalid("This link has an invalid hostname.")
-        val platform = hosts[host]
-            ?: return invalid("Use an Instagram, YouTube, or Pinterest link from a supported hostname.")
+        val platform = hosts[host] ?: run {
+            val suspicious = listOf("instagram", "youtube", "pinterest", "youtu", "pin.it").any(host::contains)
+            val unsupported = host == "tiktok.com" || host.endsWith(".tiktok.com") || host == "facebook.com" || host.endsWith(".facebook.com")
+            val publicHostname = host.matches(Regex("[a-z0-9-]+(?:\\.[a-z0-9-]+)+")) &&
+                !host.all { it.isDigit() || it == '.' } && !host.split('.').any { it.startsWith("xn--") } &&
+                !listOf(".local", ".internal", ".localhost", ".test", ".invalid").any(host::endsWith)
+            if (suspicious || unsupported || !publicHostname) return invalid("This hostname is unsupported or resembles a deceptive social link.")
+            RecipePlatform.WEBSITE // Eligibility, DNS/IP safety, robots and Recipe metadata are checked by the service.
+        }
         // A trailing colon is an empty port, which java.net.URI represents as -1.
         if (!uri.rawAuthority.equals(host, ignoreCase = true)) {
             return invalid("This link has an invalid hostname or port.")
@@ -49,6 +57,11 @@ class RecipeLinkValidator {
         val query = if (platform == RecipePlatform.YOUTUBE && uri.path == "/watch") {
             uri.rawQuery?.split('&')?.firstOrNull { it.startsWith("v=") && it.length > 2 }
                 ?: return invalid("This YouTube link is missing its video ID.")
+        } else if (platform == RecipePlatform.WEBSITE) {
+            uri.rawQuery?.split('&')?.filterNot {
+                val name = URLDecoder.decode(it.substringBefore('='), "UTF-8").lowercase(Locale.ROOT)
+                name.startsWith("utm_") || name in setOf("fbclid", "gclid", "igshid")
+            }?.joinToString("&")?.takeIf(String::isNotBlank)
         } else null
         val cleanUrl = "https://$host${uri.rawPath}" + (query?.let { "?$it" } ?: "")
         return LinkValidation.Valid(RecipeLink(cleanUrl, platform))

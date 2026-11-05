@@ -36,12 +36,19 @@ class RecipeLinkValidatorTest {
         assertEquals("https://youtube.com/watch?v=abc123", result.link.url)
     }
 
+    @Test fun `recipe website URLs are routed without losing meaningful query parameters`() {
+        val result = validator.validate("https://www.example.com/recipe?p=42&utm_source=tracking#part") as LinkValidation.Valid
+        assertEquals(RecipePlatform.WEBSITE, result.link.platform)
+        assertEquals("https://www.example.com/recipe?p=42", result.link.url)
+        listOf("https://127.0.0.1/recipe", "https://localhost/recipe", "https://host.internal/recipe", "https://pin.it.evil.com/recipe").forEach(::assertInvalid)
+    }
+
     @Test fun `missing input is rejected`() {
         listOf("", " ", "\n\t").forEach(::assertInvalid)
     }
 
     @Test fun `unsupported domains are rejected`() {
-        listOf("https://example.com/recipe", "https://tiktok.com/video/123", "https://pinterest.co.uk/pin/123").forEach(::assertInvalid)
+        listOf("https://tiktok.com/video/123", "https://pinterest.co.uk/pin/123").forEach(::assertInvalid)
     }
 
     @Test fun `lookalikes user info and unusual ports are rejected`() {

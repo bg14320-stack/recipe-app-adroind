@@ -43,6 +43,12 @@ class BackendSessionStoreTest {
         assertFalse(store.read().isConfigured())
         assertEquals("", store.read().accessToken)
     }
+    @Test fun `published backend replaces stale URL without forwarding its token`() {
+        SecureBackendSessionStore(context, cipher = cipher).write(BackendSession("https://old.example", "private-service-session"))
+        val updated = SecureBackendSessionStore(context, "https://publisher.example", cipher).read()
+        assertEquals("https://publisher.example", updated.baseUrl)
+        assertEquals("", updated.accessToken)
+    }
     @Test fun `disconnect removes persisted token and keeps only public default URL`() {
         val store = SecureBackendSessionStore(context, "https://publisher.example", cipher)
         store.write(BackendSession("https://service.example", "private-service-session"))

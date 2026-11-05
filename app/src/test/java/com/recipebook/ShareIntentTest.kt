@@ -33,7 +33,7 @@ class ShareIntentTest {
             assertFalse(controller.get().intent.hasExtra(Intent.EXTRA_TEXT))
             val catalog = ViewModelProvider(controller.get())[RecipeViewModel::class.java]
             assertEquals(AutomaticStage.FAILED, catalog.state.value.automatic.stage)
-            assertEquals("service_not_configured", catalog.state.value.automatic.issue!!.code)
+            assertTrue(catalog.state.value.automatic.issue!!.code in setOf("service_not_configured", "service_auth_required"))
         } finally { controller.pause().stop().destroy() }
     }
 

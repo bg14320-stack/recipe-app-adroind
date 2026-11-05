@@ -3,7 +3,7 @@ name: Android build
 on:
   push:
     # Build delivery branches even when API restrictions prevent PR creation.
-    branches: [main, codex/recipebook-day2-import, codex/recipebook-automatic-import]
+    branches: [main, codex/recipebook-day2-import, codex/recipebook-automatic-import, codex/recipebook-day2-render]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -75,11 +75,31 @@ jobs:
             exit 1
           fi
 
-      # Default success() ensures failed checks never publish an APK artifact.
+      - name: Verify live HTTPS import with the production Android client
+        id: live
+        if: github.event_name != 'pull_request' && env.RECIPEBOOK_BACKEND_URL != ''
+        env:
+          # Runtime test credentials only; never passed as APK build fields.
+          RECIPEBOOK_SERVICE_TOKEN: ${{ secrets.RECIPEBOOK_SERVICE_TOKEN }}
+          RECIPEBOOK_LIVE_RECIPE_URL: ${{ vars.RECIPEBOOK_LIVE_RECIPE_URL }}
+          RECIPEBOOK_REQUIRE_LIVE: 'true'
+        run: |
+          python3 -m server.check_live_config
+          ./gradlew --no-daemon --stacktrace testDebugUnitTest --tests com.recipebook.LiveBackendImportTest --rerun-tasks
+          python3 - <<'PY'
+          import xml.etree.ElementTree as E
+          from pathlib import Path
+          p = Path('app/build/test-results/testDebugUnitTest/TEST-com.recipebook.LiveBackendImportTest.xml')
+          result = E.parse(p).getroot().attrib
+          assert result['tests'] == '1' and all(result[k] == '0' for k in ('failures', 'errors', 'skipped')), 'Live extraction did not execute and pass.'
+          print('Live production-client HTTPS import and Room persistence verified.')
+          PY
+
+      # Never label an unconnected/unverified build as the normal connected APK artifact.
       - name: Upload debug APK
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: RecipeBook-Debug-APK
+          name: ${{ steps.live.outcome == 'success' && 'RecipeBook-Debug-APK' || 'RecipeBook-Debug-APK-LocalOnly' }}
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30

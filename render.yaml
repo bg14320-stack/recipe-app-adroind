@@ -1,0 +1,22 @@
+# Owner-authorized deployment only. This explicitly requests Render's free plan.
+services:
+  - type: web
+    name: recipebook-day2
+    runtime: python
+    plan: free
+    branch: codex/recipebook-day2-render
+    autoDeployTrigger: 'off'
+    buildCommand: >-
+      pip install --require-hashes --only-binary=:all: -r server/requirements.txt
+    startCommand: >-
+      gunicorn server.wsgi:application --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 90 --access-logfile /dev/null --error-logfile -
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.16
+      - key: RECIPEBOOK_SERVICE_TOKEN
+        generateValue: true
+      - key: RECIPEBOOK_WEBSITE_HOSTS
+        sync: false
+      - key: RECIPEBOOK_ALLOW_IMAGES
+        value: 'false'

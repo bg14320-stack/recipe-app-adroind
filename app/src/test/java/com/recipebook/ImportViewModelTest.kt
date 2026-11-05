@@ -41,7 +41,7 @@ class ImportViewModelTest {
 
     @Test fun `new shared link replaces previous result`() = runTest(dispatcher) {
         val vm = ImportViewModel()
-        vm.receiveSharedText("https://evil.com/recipe")
+        vm.receiveSharedText("https://youtube.com.evil.com/recipe")
         advanceUntilIdle()
         assertTrue(vm.state.value.status is ImportStatus.Error)
         vm.receiveSharedText("https://pin.it/abc")

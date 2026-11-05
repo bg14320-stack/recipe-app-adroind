@@ -16,6 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlencode, urlsplit, quote
 from urllib.request import Request, build_opener, HTTPRedirectHandler
+from server.website import extract_website, WebsiteFailure
 
 MAX_BYTES = 200_000
 
@@ -113,11 +114,18 @@ def identify(url: str) -> tuple[str, object]:
     try:
         u = urlsplit(url)
         host = (u.hostname or "").lower()
-        if u.scheme != "https" or u.username is not None or u.password is not None or u.port is not None or u.netloc.lower() != host or host not in HOSTS or u.path in ("", "/"):
+        if u.scheme != "https" or u.username is not None or u.password is not None or u.port is not None or u.netloc.lower() != host or u.path in ("", "/"):
             raise ValueError()
     except ValueError:
         raise ImportFailure(422, "unsupported_url") from None
-    return HOSTS[host], u
+    platform = HOSTS.get(host)
+    if platform is None:
+        if any(name in host for name in ("instagram", "youtube", "pinterest", "youtu", "pin.it")) or host.startswith("xn--") or ".xn--" in host:
+            raise ImportFailure(422, "unsupported_url")
+        if not re.fullmatch(r"[a-z0-9-]+(?:\.[a-z0-9-]+)+", host) or host.endswith((".local", ".internal", ".localhost", ".test", ".invalid")):
+            raise ImportFailure(422, "unsupported_url")
+        platform = "website"
+    return platform, u
 
 
 def config(name: str) -> str:
@@ -218,7 +226,15 @@ class InstagramAdapter:
         raise ImportFailure(422, "media_not_in_authorized_account")
 
 
-ADAPTERS = {"youtube": YouTubeAdapter(), "pinterest": PinterestAdapter(), "instagram": InstagramAdapter()}
+class WebsiteAdapter:
+    def fetch(self, u):
+        try:
+            return extract_website(u.geturl())
+        except WebsiteFailure as failure:
+            raise ImportFailure(failure.status, failure.code) from None
+
+
+ADAPTERS = {"website": WebsiteAdapter(), "youtube": YouTubeAdapter(), "pinterest": PinterestAdapter(), "instagram": InstagramAdapter()}
 
 
 def extract(url: str) -> dict:

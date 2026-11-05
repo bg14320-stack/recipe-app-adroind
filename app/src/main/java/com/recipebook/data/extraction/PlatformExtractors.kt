@@ -42,12 +42,14 @@ class HttpsSourceContentService(
         try {
             connection.instanceFollowRedirects = false // Never forward authorization across redirects.
             connection.connectTimeout = 10_000
-            connection.readTimeout = 60_000
+            connection.readTimeout = 120_000
             connection.requestMethod = "POST"
             connection.doOutput = true
             connection.setRequestProperty("Authorization", "Bearer ${session.accessToken}")
             connection.setRequestProperty("Content-Type", "application/json")
-            connection.outputStream.use { it.write(json.encodeToString(ExtractRequest(link.url)).toByteArray(Charsets.UTF_8)) }
+            val request = json.encodeToString(ExtractRequest(link.url)).toByteArray(Charsets.UTF_8)
+            connection.setFixedLengthStreamingMode(request.size)
+            connection.outputStream.use { it.write(request) }
             val code = connection.responseCode
             if (code != 200) {
                 val fallback = when (code) {
@@ -108,6 +110,7 @@ abstract class OfficialPlatformExtractor(
             val method = when (source.provenance) {
                 "Official YouTube description + authorized captions" -> source.provenance
                 "Official YouTube authorized captions" -> source.provenance
+                "Website structured recipe metadata" -> source.provenance
                 else -> "Official API source text"
             }
             RecipeTextParser().parse(source.text, link, source.title, source.author, source.imageUrl, method)
@@ -119,10 +122,15 @@ class InstagramExtractor(service: SourceContentService) : OfficialPlatformExtrac
 class YouTubeExtractor(service: SourceContentService) : OfficialPlatformExtractor(RecipePlatform.YOUTUBE, service)
 class PinterestExtractor(service: SourceContentService) : OfficialPlatformExtractor(RecipePlatform.PINTEREST, service)
 
+class WebsiteExtractor(service: SourceContentService) : OfficialPlatformExtractor(RecipePlatform.WEBSITE, service)
+
 class RecipeImportCoordinator(service: SourceContentService = HttpsSourceContentService()) {
-    private val extractors = listOf(InstagramExtractor(service), YouTubeExtractor(service), PinterestExtractor(service)).associateBy { it.platform }
+    private val extractors = listOf(InstagramExtractor(service), YouTubeExtractor(service), PinterestExtractor(service), WebsiteExtractor(service)).associateBy { it.platform }
     suspend fun extract(link: RecipeLink, session: BackendSession): RecipeDraft {
-        if (!session.isConfigured()) throw AutomaticImportException(ImportProblems.from("service_not_configured"))
+        if (!session.isConfigured()) {
+            val code = if (session.accessToken.isBlank() && BackendSession(session.baseUrl, "validation-only").isConfigured()) "service_auth_required" else "service_not_configured"
+            throw AutomaticImportException(ImportProblems.from(code))
+        }
         return extractors.getValue(link.platform).extract(link, session)
     }
 }

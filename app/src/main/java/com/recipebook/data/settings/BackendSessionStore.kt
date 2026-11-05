@@ -60,7 +60,8 @@ class SecureBackendSessionStore(
 ) : BackendSessionStore {
     private val prefs = context.applicationContext.getSharedPreferences("import_connection", Context.MODE_PRIVATE)
     override fun read(): BackendSession {
-        val url = prefs.getString("url", null) ?: defaultUrl
+        // A published backend URL must not be silently overridden by stale developer settings.
+        val url = defaultUrl.ifBlank { prefs.getString("url", "").orEmpty() }
         val token = try { prefs.getString("token", null)?.let { cipher.decrypt(it, url) }.orEmpty() }
         catch (_: Exception) {
             // Key invalidated/ciphertext corrupted: require reconnection, never crash or fall back to plaintext.

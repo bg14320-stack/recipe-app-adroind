@@ -109,7 +109,7 @@ private fun ImportScreen(state: ImportUiState, imports: ImportViewModel, recipes
     val attempt = catalog.automatic
     Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text("Import a recipe", style = MaterialTheme.typography.headlineMedium)
-        Text("Paste an Instagram post/Reel, YouTube video/Short, or Pinterest Pin link. RecipeBook will request accessible source text and extract only details present in it.")
+        Text("Paste an Instagram post/Reel, YouTube video/Short, Pinterest Pin, or approved recipe-website link. RecipeBook will request accessible source text and extract only details present in it.")
         OutlinedTextField(value = state.input, onValueChange = { imports.updateInput(it); recipes.inputChanged() }, label = { Text("Source URL") },
             modifier = Modifier.fillMaxWidth(), maxLines = 4, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
             isError = attempt.issue?.code == "invalid_url" || state.status is ImportStatus.Error)
@@ -139,7 +139,7 @@ private fun ImportScreen(state: ImportUiState, imports: ImportViewModel, recipes
         TextButton(onClick = { settings = !settings }) { Text(if (settings) "Hide import connection" else "Import connection") }
         if (settings) {
             Text("Automatic import requires a deployed HTTPS service with approved platform access. Its address can be supplied by the app publisher. When you tap Import or share a link to RecipeBook, that URL is sent to this service. Platform API keys stay on the server.")
-            OutlinedTextField(value = endpoint, onValueChange = { endpoint = it }, label = { Text("HTTPS service base URL") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            OutlinedTextField(value = endpoint, onValueChange = { endpoint = it }, label = { Text("HTTPS service base URL") }, readOnly = com.recipebook.BuildConfig.RECIPEBOOK_BACKEND_URL.isNotBlank(), modifier = Modifier.fillMaxWidth(), singleLine = true)
             OutlinedTextField(value = token, onValueChange = { token = it }, label = { Text("Service access token") },
                 visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), singleLine = true, modifier = Modifier.fillMaxWidth(),
                 supportingText = { Text("Stored encrypted using Android Keystore. Leave blank to retain the token for this same service; a different address requires its own token.") })
