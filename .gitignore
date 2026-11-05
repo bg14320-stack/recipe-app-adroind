@@ -8,3 +8,10 @@ local.properties
 *.jks
 *.keystore
 captures/
+
+# Backend configuration and Python outputs
+.env
+.env.*
+!.env.example
+__pycache__/
+.venv/

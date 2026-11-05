@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Day 1 is entirely local: no network, storage, or camera permission. -->
-    <application android:allowBackup="false" android:fullBackupContent="@xml/backup_rules" android:dataExtractionRules="@xml/data_extraction_rules" android:label="@string/app_name"
+    <!-- Network is used only for an explicitly configured backend / opt-in images. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <application android:usesCleartextTraffic="false" android:allowBackup="false" android:fullBackupContent="@xml/backup_rules" android:dataExtractionRules="@xml/data_extraction_rules" android:label="@string/app_name"
         android:icon="@drawable/ic_recipebook" android:supportsRtl="true"
         android:theme="@style/Theme.RecipeBook">
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop">
