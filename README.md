@@ -1,55 +1,53 @@
-# RecipeBook — Day 2
+# RecipeBook — automatic-first recipe import (0.2.1)
 
-Android only · Kotlin · Jetpack Compose · Material 3 · MVVM · Room · Android 8.0+ (API 26). The connected checkout/repository is currently spelled `recipe-app-adroind`; the app is RecipeBook. Day 1 link validation and Android Share Sheet handling are retained.
+Android only · Kotlin · Compose / Material 3 · MVVM · Room · Android 8.0+ (API 26). The connected repository/checkout is `recipe-app-adroind`.
 
-## What works without accounts or API keys
+## Why the previous app stopped at “source identified”
 
-1. Open **Import**, paste a supported social link, and tap **Check source link**. Alternatively share a link/caption with one URL to RecipeBook using Android's Share Sheet.
-2. Paste caption, transcript, recipe text, or schema.org Recipe JSON that you are allowed to use. For plain text, use **Ingredients:** and **Instructions:** (or **Method:** / **Directions:**) headings. A transcript without identifiable sections will need manual editing; the parser does not guess ingredients from narration.
-3. Tap **Extract from pasted text**. Review the title, ingredients/quantities, numbered instructions, preparation/cooking times, servings, attribution and optional permitted image reference.
-4. Edit the preview and add missing details from the source. Title, at least one ingredient, and at least one instruction are required. Unknown amounts, times and servings stay blank; nothing is invented. Provenance shows pasted text versus official API text and whether you edited it. No AI suggestions or AI services are included.
-5. Tap **Save recipe on this device**. Open **My recipes** to search by title/ingredient, view a recipe, edit it, open the original link, or delete it after confirmation. Room persists saved recipes across process death/restarts. Unsaved drafts and service credentials are session-only; save a draft before leaving the screen.
+The previous primary button called only `ImportViewModel.validate()`. Sharing also stopped at validation; the automatic API call was a separate secondary action, and manual text was the main flow. Service settings were session-only, with no deployed/default backend URL or configured provider credentials. Building `main` before the Day 2 branch was merged could also produce the older validator-only APK. Check the run's branch and install version **0.2.1** from this upgrade's artifact, rather than an old main-branch artifact.
 
-For example, paste your own text in this format (the app does not seed example recipes):
+This branch retains Day 2 and changes the actual flow: **URL/share → validation → authenticated HTTPS service → permitted platform text → recipe parsing → required-field checks → preview**. Identifying a hostname is never presented as extraction success. The code cannot supply platform access or hosting that has not been configured.
 
-```text
-Title: My omelette
-Preparation time: 5 minutes
-Cooking time: 3 minutes
-Servings: 1
-Ingredients:
-2 eggs
-salt to taste
-Instructions:
-Beat the eggs.
-Cook in a pan until set.
-```
+## Use the app
 
-Quantities remain source text (including fractions, units and “to taste”), rather than being converted or estimated. Structured JSON supports Recipe objects in arrays or `@graph`, recipeIngredient, nested HowToSection/HowToStep instructions, author, image, times and recipeYield. Malformed JSON, oversized input and incomplete recipes produce messages rather than fake success. Missing attribution can be entered manually; the source URL is always retained.
+1. Configure the publisher's real import service once under **Import → Import connection**, or use the public default URL supplied by the publisher. A service access token is still required. This is not an Instagram/YouTube/Pinterest key.
+2. Paste a source URL and tap **Import recipe automatically**, or share one link to RecipeBook from another app. Shared links start the same automatic operation immediately. The URL is sent only to your configured service; editing the URL cancels the pending result.
+3. Watch the validation/fetching state. If accessible source text includes a title, ingredients and instructions, RecipeBook opens the editable preview. Missing quantities, times or servings stay missing. Nothing is generated or estimated.
+4. If the platform denies access, the service is missing, a short Pin URL is unsupported, the quota is exhausted, or the source is incomplete, the screen gives that reason and a remedy. Incomplete text is **not** reported as a completed extraction. You can review partial source details without saving an incomplete recipe.
+5. Only after such an attempt, **Use pasted source text as fallback** reveals manual import. Paste text you may use, with `Ingredients:` / `Instructions:` headings or schema.org Recipe JSON. An unstructured transcript may require manual source-backed editing; it is not semantically guessed.
+6. Review/edit and tap **Save recipe on this device**. My recipes supports title/ingredient search, detail view, editing, original links and confirmed deletion.
 
-## Platform support — actual limits
+No recipe is silently saved or overwritten by an import attempt. Title, at least one ingredient and at least one instruction are required. Provenance distinguishes official API source text, owner-authorized YouTube captions, pasted fallback text and user edits. There is no AI-generated content, paid AI service, scraping, login/paywall bypass or video analysis.
 
-| Platform | Working default | Optional automatic path / limitations |
+## What automatic access can actually retrieve
+
+| Platform | Supported official automatic path | Restrictions / explicit fallback |
 | --- | --- | --- |
-| Instagram Reels/posts | Paste permitted caption/recipe text, preview, save locally | Server-side official Instagram API adapter for an authorized professional account's accessible media; not arbitrary/private creators' posts. Requires approved Meta configuration. |
-| YouTube videos/Shorts | Paste permitted description/transcript/recipe text, preview, save locally | Server-side Data API adapter reads accessible title/channel/description. It does not retrieve arbitrary transcripts or analyze videos. Requires a YouTube API key and quota. |
-| Pinterest pins | Paste permitted recipe text, preview, save locally | Server-side API v5 adapter for Pins the authorized account/app may read. Requires OAuth access and pins:read permissions. Short `pin.it` links remain manual; use a full numeric Pin URL for the API path. |
+| Instagram posts/Reels | Caption and permitted image reference from an authorized professional account's accessible media | Not unrestricted public/private creators' content. Needs approved account/token/API configuration. Searches at most 300 accessible records; unmatched media shows an account-access explanation. |
+| YouTube videos/Shorts | Accessible Data API title, channel and description; optional official captions.list/download with an authorized owner OAuth token | An API key cannot download arbitrary transcripts. Missing description/captions or insufficient recipe details remain failures/incomplete drafts, not inferred recipes. No video/audio analysis. |
+| Pinterest | Description/title/attribution and permitted image reference from Pins the authorized app/account may read | Requires API v5 permissions. Full numeric `/pin/{id}/` URLs are supported. `pin.it` redirects are not scraped; the UI asks for a full URL or source-text fallback. |
 
-The optional adapters are implemented and tested with mocked official responses, **not verified live**. No backend is deployed and no platform credentials are configured here. With no service, **Try official API import** tells you to use pasted text; it never simulates a recipe. Incomplete provider text opens a reviewable draft and cannot be saved until required fields are supplied. No social webpage scraping, authentication bypass, paywall bypass, unofficial transcript tool, or direct video analysis is included.
+**Live platform access and hosting are not configured or verified in this workspace.** The code implements these paths and tests their contracts, but the default build cannot fetch real recipes until a reachable, authorized HTTPS service is configured. No unrestricted three-platform integration is promised.
 
-### Optional automatic import service
+## Set up real automatic imports
 
-See [server/README.md](server/README.md) for exact credentials, official documentation links, API permissions, hosting, costs, single-user authentication and deployment limits. The included Python service uses only official API hosts and keeps platform credentials server-side. No paid AI is used. Hosting/bandwidth, app approvals and provider quotas remain your responsibility.
+See [server/README.md](server/README.md) for provider scopes/credentials, current official documentation, single-user hosting/security limits, costs, and HTTPS deployment. Required sequence:
 
-Deploy behind authenticated HTTPS first. In **Import → Optional automatic import settings**, enter your trusted HTTPS base URL and a service access token (not a platform key). These values stay in memory only. Automatic import sends the validated source URL to that service only when tapped; pasted text stays local. Tokens are not embedded in the APK. This is an optional private single-user adapter, not a provisioned public multi-user backend.
+1. Deploy the included service behind a trusted HTTPS hostname and configure its high-entropy service token using the host's secret manager. Its Python listener stays loopback-only. Do not expose its HTTP listener publicly.
+2. Enable/configure only the official provider adapters you have access to: YouTube API key or authorized OAuth token; approved Instagram account/token/version; Pinterest OAuth `pins:read` access. Platform credentials stay on the server.
+3. Verify real content access for each intended platform/account. `/health` only establishes process readiness, not API readiness. Check that an actual caption/description/transcript contains recipe details.
+4. Optionally set the **non-secret** GitHub repository Actions variable `RECIPEBOOK_BACKEND_URL` to your HTTPS base URL. The workflow passes this public address into BuildConfig. Never put a service token or platform key into this variable, Gradle properties, source or the APK. Without a published default, enter the URL in Import connection.
+5. On the phone, save the service token under Import connection, then retry/share a recipe link. The token is AES-GCM encrypted with an Android Keystore key, bound to that exact service URL, excluded from backup and not shown in the UI. An endpoint change requires its own token. Remove saved connection disconnects it. Corrupt/invalidated keys require reconnection instead of falling back to plaintext.
 
-## Privacy, images, and storage
+Local builds can supply only the public address through `RECIPEBOOK_BACKEND_URL` or `-PrecipebookBackendUrl=https://your-host.example`. Invalid/insecure/credential-bearing/query URLs fail Gradle configuration. No placeholder service is presented as a working deployment.
 
-Room database `recipebook.db` is app-private. Source URLs and attribution are saved with each recipe; no raw pasted caption/transcript is saved separately. Search uses literal substrings, so `%` and `_` are not SQL wildcards. Database version 1 is exported under `app/schemas`; there are no destructive migrations. Android backup and device transfer are excluded. Uninstalling or clearing app storage deletes the catalogue; no cloud sync or export is implemented yet.
+## Saved recipes and privacy
 
-There are no accounts, analytics, URL/body/token logging, ads, Firebase, payments, or client-side platform credentials. Internet is the only added system permission; no camera/storage permission is requested. AndroidX also contributes its signature-only internal receiver permission. Cleartext network traffic is disabled. Offline manual import, stored text and local search work without a service.
+Room `recipebook.db` and exported **schema version 1 are unchanged** from Day 2. Saved recipes, literal Unicode title/ingredient search, updates and deletion are preserved; no destructive migration is used. Recipes survive normal process death/restarts and compatible signed upgrades. Backups and device transfer remain excluded; clearing storage or uninstalling deletes the catalogue.
 
-Images are optional HTTPS references, not automatically copied or downloaded from posts. Add only images you may use. On a saved recipe, **Load permitted image** explicitly contacts the image host; Coil may cache that image on the device. Server-supplied image references are off by default until the operator confirms rights. Unavailable images show an error without losing the recipe. Images and original links can contact third parties only after those explicit actions.
+The service connection persists encrypted on this device; unfinished drafts and pasted fallback text remain in memory. No raw caption is stored separately from saved recipe fields. Sharing or tapping automatic import sends the validated URL to the configured service. Pasted fallback text stays local. There is no URL/body/token logging, analytics, Firebase, account creation, ads or payments.
+
+Internet is the only system network permission; no camera/storage permission is requested. Cleartext is disabled. Backend redirects are refused without forwarding the token. Images are optional permitted HTTPS references, loaded only after an explicit **Load permitted image** action; Coil may cache them. Offline saved text/search and manual fallback remain usable. The backend returns image references only after the operator explicitly enables image reuse rights.
 
 ## Source-link policy
 
@@ -83,14 +81,14 @@ Those proxy settings are specific to this managed environment and are unnecessar
 
 ## Build and download the APK on GitHub (no Android Studio needed)
 
-The **Android build** workflow in `.github/workflows/android-build.yml` runs JVM unit tests, Android lint, and a debug APK build. It runs automatically on pushes to `main` or `codex/recipebook-day2-import`, and pull requests targeting `main`, and supports manual runs. The Day 2 branch push trigger permits a build without requiring API-based PR creation. The runner uses Ubuntu 24.04, Temurin JDK 21, Android SDK Platform 35 / Build Tools 35.0.0, and this project's Gradle wrapper. Actions are pinned to exact commits; the workflow token has read-only repository access and no application secrets are required.
+The **Android build** workflow in `.github/workflows/android-build.yml` runs JVM unit tests, Android lint, and a debug APK build. It runs automatically on pushes to `main`, `codex/recipebook-day2-import` or `codex/recipebook-automatic-import`, and pull requests targeting `main`, and supports manual runs. The delivery-branch push trigger permits a build without requiring API-based PR creation. The runner uses Ubuntu 24.04, Temurin JDK 21, Android SDK Platform 35 / Build Tools 35.0.0, and this project's Gradle wrapper. Actions are pinned to exact commits; the workflow token has read-only repository access and no application secrets are required.
 
 ### Run the workflow
 
-1. The workflow already exists on `main`. To build Day 2 before merging, use the `codex/recipebook-day2-import` branch in the branch selector below. After reviewing and merging Day 2, use `main`. Pull requests targeting `main` also run automatically.
+1. The workflow already exists on `main`. To build this upgrade before merging, use the `codex/recipebook-automatic-import` branch in the branch selector below. After reviewing and merging this upgrade, use `main`. Pull requests targeting `main` also run automatically.
 2. Open the connected GitHub repository in a browser and select **Actions**.
 3. Select **Android build** in the workflow list.
-4. Click **Run workflow**, choose `codex/recipebook-day2-import` (or `main` after merge), and click the green **Run workflow** button. A push to `main` also starts a run automatically.
+4. Click **Run workflow**, choose `codex/recipebook-automatic-import` (or `main` after merge), and click the green **Run workflow** button. A push to `main` also starts a run automatically.
 5. Open the new run and wait for the **Build, test, and package** job to finish successfully (green). If a step is red, open it to read its error. Tests, lint errors, build failures, and a missing/empty APK fail the job; APK upload only happens after the checks succeed.
 
 ### Download the APK
@@ -108,37 +106,29 @@ Artifacts are requested for **30 days** of retention. Expired or deleted artifac
 1. Use an Android 8.0 (API 26) or newer phone. Download and extract the artifact on the phone, or transfer `app-debug.apk` from your computer using USB or a file-sharing method you trust.
 2. Open `app-debug.apk` using the phone's Files app.
 3. If Android prompts you, allow **Install unknown apps** for the browser or Files app you used (the exact wording varies by phone), then return and tap **Install**. You can turn this permission off afterward.
-4. Open **RecipeBook** and try Import Recipe with an Instagram, YouTube/Shorts, or Pinterest HTTPS link. You can also choose RecipeBook from another app's Share Sheet. Use the manual-text import and review the recipe before saving. Automatic import requires the optional service described below.
+4. Open **RecipeBook** and try Import Recipe with an Instagram, YouTube/Shorts, or Pinterest HTTPS link. You can also choose RecipeBook from another app's Share Sheet. Tap Import recipe automatically, or share a link to RecipeBook. Review source-backed fields before saving. A missing service/permission is shown as an explicit failure with manual fallback.
 
-This is a debug build for testing, not a Play Store release. Each fresh GitHub runner may create a different debug signing key. If Android refuses to update an older RecipeBook install because its signature differs, uninstall the old debug app first, then install the new APK. Uninstalling removes any app data; do not do this if you need to preserve it.
+This is a debug build for testing, not a Play Store release. Each fresh GitHub runner may create a different debug signing key. If Android refuses an update because its signature differs, do not uninstall an app containing recipes you need. Update using the same signing key as the installed APK. This project cannot recover an old ephemeral GitHub runner key. Uninstalling removes the entire local catalogue; no export/sync feature is implemented.
 
-## Phone acceptance checks
+## Acceptance and verification limits
 
-No device/emulator runtime result is implied by unit tests or APK compilation. Install a newly built APK and check:
+On a phone, check both cold and warm sharing, a complete accessible recipe, denied Instagram access, a short Pinterest link, an incomplete caption, quota/network failure, cancellation while editing a URL, saving/searching/editing/deleting recipes, and restarting after saving the import connection. Check dark mode, large fonts, rotation and opt-in image failure. Use the same signing key for an in-place upgrade if the device contains saved recipes.
 
-- Share a supported link while RecipeBook is closed, then repeat while it is open. Confirm platform identification and readable invalid/missing-input errors.
-- Paste your own complete recipe text. Check exact quantities, edit the preview, save, force-stop/reopen, and verify the same saved details are present.
-- Paste incomplete text. Confirm missing ingredients/instructions are not guessed and saving is blocked until you add source-backed details.
-- Search a title and an ingredient, including a literal `%`. Open the original source. Edit a saved recipe and confirm it updates rather than duplicates.
-- Delete one recipe: cancel once, confirm once, and verify others remain.
-- Leave the service unconfigured and tap automatic import: expect a manual-text fallback message, never a fake extraction.
-- Test an approved configured service separately for each platform. Treat missing permissions, unavailable content and quota failures as manual fallbacks, not successful extraction.
-- Check dark mode, large fonts, rotation, keyboard scrolling, opt-in image failure, and offline saved-recipe access. Unsaved drafts/service tokens do not survive process death; Room recipes do.
+Automated tests include real Room disk persistence, preserved Day 1/Day 2 regressions, automatic state transitions, incomplete-source handling, Activity share-to-import wiring, and a real loopback HTTPS server with a trusted test CA (certificate/hostname verification remains enabled). Platform response fixtures are explicitly mocked; neither those tests nor APK compilation prove live platform access or physical-device rendering. The Android Keystore provider itself requires device validation; tests exercise authenticated AES-GCM/preferences persistence with a test key.
 
 ## Code map
 
-- `data/RecipeLink*`, `SharedLinkParser`: retained Day 1 strict link/share handling.
-- `data/extraction`: deterministic recipe parser, draft validation, platform adapters and bounded HTTPS client.
-- `data/storage`: Room entity, DAO, JSON list converters, database and repository.
-- `ui/ImportViewModel`: Day 1 validation state; `ui/RecipeViewModel`: import, preview, catalogue and persistence state.
-- `ui/RecipeBookApp`: Home/search, Import, preview/edit and detail/delete screens.
-- `server`: optional authenticated official-provider gateway, configuration example and Python tests.
-- `app/src/test`: Day 1 regressions plus parser, draft, adapter, ViewModel and real local Room tests.
+- `ui/RecipeViewModel`: automatic URL-to-preview state machine, cancellation, typed failure reasons, fallback gating and persistence actions.
+- `ui/RecipeBookApp`: automatic-first Import screen, status/remedies, review and preserved Room catalogue UI.
+- `data/extraction`: strict link-to-adapter routing, bounded HTTPS transport, known service error codes, conservative recipe parsing and source provenance.
+- `data/settings`: service URL and AES-GCM token persistence using Android Keystore; no platform API credentials.
+- `data/storage` and `app/schemas`: unchanged Room v1 catalogue and validation.
+- `server`: fixed-host official APIs, optional owner-authorized captions, no scraping/redirects, bounded responses and redacted errors.
 
-AI recipe generation, OCR, public sharing, cloud sync, ingredient matching, ads and direct video analysis are not part of this implementation.
+OCR, public sharing, cloud sync, AI suggestions and direct video analysis are not implemented.
 
-## Verified Day 2 result
+## Local verification result
 
-Local verification completed with **50 passing Android/JVM tests** (including all 17 Day 1 regressions, real Room disk reopen/search/update/delete, parser-to-Room flows for all three platforms, and Robolectric cold/warm share-intent checks), **14 passing backend tests**, no failed or skipped tests, lint with no issues, a successful debug APK build, and APK signature verification. Workflow syntax passes actionlint. Provider tests explicitly mock official API responses; they do not demonstrate live platform access. Robolectric Activity tests do not replace physical-device visual/Share Sheet acceptance tests.
+Version 0.2.1 passes **72 Android/JVM tests**, **20 backend tests**, lint with no issues, debug APK compilation, APK signature verification, actionlint, and positive/negative public-backend URL build checks. No tests failed or were skipped. The tests cover automatic URL-to-preview/save transitions for all three platform routes, real trusted-CA HTTPS requests, typed access/quota errors, malformed/oversized data, no token forwarding on redirects, incomplete-source classification, cancellation of stale results/errors, encrypted persistent connection settings, Activity share wiring, and the existing real Room catalogue tests.
 
-No live platform credentials, hosted backend, physical-device UI session, or successful GitHub-hosted upload has been verified here. The workflow uploads `RecipeBook-Debug-APK` after successful checks; treat the artifact as available only when that run's upload step succeeds. The local APK is available at the build path above, outside Git.
+This is local verification, not proof of live platform access, a deployed backend, physical-device rendering or a successful GitHub Actions artifact upload. For the new app, select the `codex/recipebook-automatic-import` run and verify version 0.2.1; do not mistake an older main/Day 2 artifact for this upgrade.

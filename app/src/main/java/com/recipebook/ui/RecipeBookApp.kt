@@ -11,7 +11,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -27,20 +26,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.recipebook.data.extraction.*
 import com.recipebook.data.storage.RecipeEntity
-import kotlinx.coroutines.flow.StateFlow
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RecipeBookApp(imports: ImportViewModel, recipes: RecipeViewModel, sharedImport: StateFlow<String?>) {
+fun RecipeBookApp(imports: ImportViewModel, recipes: RecipeViewModel) {
     val importState by imports.state.collectAsStateWithLifecycle()
     val catalog by recipes.state.collectAsStateWithLifecycle()
     val saved by recipes.recipes.collectAsStateWithLifecycle()
     val query by recipes.query.collectAsStateWithLifecycle()
-    val shared by sharedImport.collectAsStateWithLifecycle()
-    var handledShare by rememberSaveable { mutableStateOf<String?>(null) }
-    LaunchedEffect(shared) {
-        if (shared != null && shared != handledShare) { recipes.pastedText.value = ""; recipes.showImport(); handledShare = shared }
-    }
     BackHandler(catalog.screen != RecipeScreen.HOME) {
         if (catalog.screen == RecipeScreen.PREVIEW) recipes.backFromPreview() else recipes.home()
     }
@@ -63,7 +56,7 @@ fun RecipeBookApp(imports: ImportViewModel, recipes: RecipeViewModel, sharedImpo
                 Status(catalog)
                 when (catalog.screen) {
                     RecipeScreen.HOME -> HomeScreen(saved, query, { recipes.query.value = it }, recipes::open, recipes::showImport)
-                    RecipeScreen.IMPORT -> ImportScreen(importState, imports, recipes, catalog.busy)
+                    RecipeScreen.IMPORT -> ImportScreen(importState, imports, recipes, catalog)
                     RecipeScreen.PREVIEW -> catalog.draft?.let { DraftEditor(it, catalog.busy, recipes::edit, recipes::save) }
                     RecipeScreen.DETAIL -> catalog.selected?.let { RecipeDetail(it, recipes, catalog.busy) }
                 }
@@ -77,7 +70,7 @@ private fun Status(state: CatalogState) {
     Column(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }) {
         if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (state.message.isNotBlank()) Text(state.message, modifier = Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.primary)
-        if (state.error.isNotBlank()) Text(state.error, modifier = Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.error)
+        if (state.error.isNotBlank() && !(state.screen == RecipeScreen.IMPORT && state.automatic.issue != null)) Text(state.error, modifier = Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.error)
     }
 }
 
@@ -90,7 +83,7 @@ private fun HomeScreen(saved: List<RecipeEntity>, query: String, search: (String
     LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(bottom = 20.dp)) {
         if (saved.isEmpty()) item {
             OutlinedCard(Modifier.fillMaxWidth()) {
-                Text(if (query.isBlank()) "No saved recipes yet. Import permitted source text to start your collection." else "No matching recipes.", Modifier.padding(20.dp))
+                Text(if (query.isBlank()) "No saved recipes yet. Import a social recipe link to start your collection." else "No matching recipes.", Modifier.padding(20.dp))
             }
         }
         items(saved, key = { it.id }) { recipe ->
@@ -106,37 +99,52 @@ private fun HomeScreen(saved: List<RecipeEntity>, query: String, search: (String
 }
 
 @Composable
-private fun ImportScreen(state: ImportUiState, imports: ImportViewModel, recipes: RecipeViewModel, busy: Boolean) {
+private fun ImportScreen(state: ImportUiState, imports: ImportViewModel, recipes: RecipeViewModel, catalog: CatalogState) {
     val text by recipes.pastedText.collectAsStateWithLifecycle()
+    val fallback by recipes.showManualFallback.collectAsStateWithLifecycle()
+    val savedUrl by recipes.connectionUrl.collectAsStateWithLifecycle()
     var settings by remember { mutableStateOf(false) }
-    var endpoint by remember { mutableStateOf("") }
+    var endpoint by remember(savedUrl) { mutableStateOf(savedUrl) }
     var token by remember { mutableStateOf("") }
+    val attempt = catalog.automatic
     Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text("Import a real recipe", style = MaterialTheme.typography.headlineMedium)
-        Text("Start with its source link. Then paste a caption, transcript, recipe text, or schema.org Recipe JSON that you are allowed to use.")
-        OutlinedTextField(value = state.input, onValueChange = { imports.updateInput(it); recipes.pastedText.value = "" }, label = { Text("Source URL") },
-            modifier = Modifier.fillMaxWidth(), maxLines = 4, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), isError = state.status is ImportStatus.Error)
-        Button(onClick = imports::validate, enabled = !busy && state.status != ImportStatus.Loading, modifier = Modifier.fillMaxWidth()) {
-            Text(if (state.status == ImportStatus.Loading) "Checking link…" else "Check source link")
+        Text("Import a recipe", style = MaterialTheme.typography.headlineMedium)
+        Text("Paste an Instagram post/Reel, YouTube video/Short, or Pinterest Pin link. RecipeBook will request accessible source text and extract only details present in it.")
+        OutlinedTextField(value = state.input, onValueChange = { imports.updateInput(it); recipes.inputChanged() }, label = { Text("Source URL") },
+            modifier = Modifier.fillMaxWidth(), maxLines = 4, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            isError = attempt.issue?.code == "invalid_url" || state.status is ImportStatus.Error)
+        Button(onClick = { imports.validate(); recipes.importUrl(state.input) }, enabled = !catalog.busy, modifier = Modifier.fillMaxWidth()) {
+            Text(if (catalog.busy) "Importing…" else "Import recipe automatically")
         }
-        (state.status as? ImportStatus.Error)?.let { Text(it.message, color = MaterialTheme.colorScheme.error) }
-        (state.status as? ImportStatus.Validated)?.let { valid ->
-            Text("${valid.link.platform.displayName} source identified", style = MaterialTheme.typography.titleMedium)
+        if (catalog.busy) Text("Contacting the configured service. A recipe is not considered extracted until required fields are present.", style = MaterialTheme.typography.bodySmall)
+        attempt.issue?.let { problem ->
+            OutlinedCard(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(if (attempt.stage == AutomaticStage.INCOMPLETE) "Source text is incomplete" else "Automatic import could not finish", style = MaterialTheme.typography.titleMedium)
+                    Text(problem.explanation, color = MaterialTheme.colorScheme.error)
+                    Text(problem.remedy)
+                    attempt.missing.forEach { Text(it) }
+                    if (catalog.draft != null) OutlinedButton(onClick = recipes::reviewPartial) { Text("Review partial source details") }
+                    if (attempt.link != null && !fallback) TextButton(onClick = recipes::useManualFallback) { Text("Use pasted source text as fallback") }
+                }
+            }
+        }
+        if (fallback) attempt.link?.let { link ->
+            Text("Manual fallback · ${link.platform.displayName}", style = MaterialTheme.typography.titleMedium)
             OutlinedTextField(value = text, onValueChange = { recipes.pastedText.value = it }, modifier = Modifier.fillMaxWidth(),
-                label = { Text("Caption / transcript / recipe text") }, minLines = 7, maxLines = 16,
-                supportingText = { Text("Use Ingredients: and Instructions: headings for reliable parsing. Missing amounts stay missing. Maximum 40,000 characters.") })
-            Button(onClick = { recipes.parse(text, valid.link) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Extract from pasted text") }
-            OutlinedButton(onClick = { recipes.automatic(valid.link) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Try official API import") }
-            Text("Automatic access needs an optional configured service and platform permissions. It cannot read arbitrary private/restricted posts. Pasted-text import works without that service.", style = MaterialTheme.typography.bodySmall)
+                label = { Text("Permitted caption / transcript / recipe text") }, minLines = 7, maxLines = 16,
+                supportingText = { Text("Use Ingredients: and Instructions: headings or schema.org Recipe JSON. Missing details stay missing. Maximum 40,000 characters.") })
+            OutlinedButton(onClick = { recipes.parse(text, link) }, enabled = !catalog.busy, modifier = Modifier.fillMaxWidth()) { Text("Extract pasted fallback text") }
         }
-        TextButton(onClick = { settings = !settings }) { Text(if (settings) "Hide optional service settings" else "Optional automatic import settings") }
+        TextButton(onClick = { settings = !settings }) { Text(if (settings) "Hide import connection" else "Import connection") }
         if (settings) {
-            Text("Use only a service you trust. Automatic import sends the validated URL, not your pasted text. Platform keys must stay on the server. The service token is kept only in memory.")
+            Text("Automatic import requires a deployed HTTPS service with approved platform access. Its address can be supplied by the app publisher. When you tap Import or share a link to RecipeBook, that URL is sent to this service. Platform API keys stay on the server.")
             OutlinedTextField(value = endpoint, onValueChange = { endpoint = it }, label = { Text("HTTPS service base URL") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-            OutlinedTextField(value = token, onValueChange = { token = it }, label = { Text("Service access token (not a platform key)") },
-                visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), singleLine = true, modifier = Modifier.fillMaxWidth())
-            Button(onClick = { if (recipes.configureBackend(endpoint, token)) token = "" }) { Text("Use service for this session") }
-            TextButton(onClick = { recipes.clearBackend(); token = "" }) { Text("Disconnect service") }
+            OutlinedTextField(value = token, onValueChange = { token = it }, label = { Text("Service access token") },
+                visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), singleLine = true, modifier = Modifier.fillMaxWidth(),
+                supportingText = { Text("Stored encrypted using Android Keystore. Leave blank to retain the token for this same service; a different address requires its own token.") })
+            Button(onClick = { if (recipes.configureBackend(endpoint, token)) token = "" }) { Text("Save import connection") }
+            TextButton(onClick = { recipes.clearBackend(); token = "" }) { Text("Remove saved connection") }
         }
     }
 }

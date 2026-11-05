@@ -8,13 +8,13 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import com.recipebook.data.settings.SecureBackendSessionStore
 import com.recipebook.data.storage.RecipeDatabase
 import com.recipebook.data.storage.RoomRecipeRepository
 import com.recipebook.ui.RecipeViewModel
 import com.recipebook.ui.ImportViewModel
 import com.recipebook.ui.RecipeBookApp
 import com.recipebook.ui.theme.RecipeBookTheme
-import kotlinx.coroutines.flow.MutableStateFlow
 
 class MainActivity : ComponentActivity() {
     private val importViewModel: ImportViewModel by viewModels()
@@ -23,18 +23,18 @@ class MainActivity : ComponentActivity() {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 require(modelClass.isAssignableFrom(RecipeViewModel::class.java))
-                return RecipeViewModel(RoomRecipeRepository(RecipeDatabase.get(applicationContext).recipes())) as T
+                return RecipeViewModel(RoomRecipeRepository(RecipeDatabase.get(applicationContext).recipes()),
+                    sessionStore = SecureBackendSessionStore(applicationContext, BuildConfig.RECIPEBOOK_BACKEND_URL)) as T
             }
         }
     }
-    private val showImport = MutableStateFlow<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (savedInstanceState == null) handleShare(intent)
         setContent {
-            RecipeBookTheme { RecipeBookApp(importViewModel, recipes, showImport) }
+            RecipeBookTheme { RecipeBookApp(importViewModel, recipes) }
         }
     }
 
@@ -46,8 +46,9 @@ class MainActivity : ComponentActivity() {
 
     private fun handleShare(intent: Intent?) {
         if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
-            showImport.value = java.util.UUID.randomUUID().toString()
             importViewModel.receiveSharedText(intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString())
+            recipes.pastedText.value = ""
+            recipes.importUrl(importViewModel.state.value.input)
             // Do not retain the external payload in the activity's Intent.
             intent.removeExtra(Intent.EXTRA_TEXT)
         }

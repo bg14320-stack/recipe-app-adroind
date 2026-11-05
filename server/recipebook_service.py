@@ -6,6 +6,7 @@ Provider credentials are read on the server only and never returned to Android.
 from __future__ import annotations
 
 import hmac
+import html
 import json
 import os
 import re
@@ -13,7 +14,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import HTTPError, URLError
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit, quote
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 
 MAX_BYTES = 200_000
@@ -29,24 +30,74 @@ class NoRedirects(HTTPRedirectHandler):
         raise ImportFailure(502, "provider_redirect_not_allowed")
 
 
-def read_json(url: str, headers: dict | None = None) -> dict:
-    """URLs are constructed only from fixed official hosts and validated IDs."""
+def read_text(url: str, headers: dict | None = None) -> str:
+    """Only fixed official-host API URLs are passed here; never social webpages."""
     try:
         with build_opener(NoRedirects).open(Request(url, headers=headers or {}), timeout=15) as response:
             data = response.read(MAX_BYTES + 1)
             if len(data) > MAX_BYTES:
                 raise ImportFailure(502, "provider_response_too_large")
-            result = json.loads(data)
-            if not isinstance(result, dict):
-                raise ImportFailure(502, "invalid_provider_response")
-            return result
+            return data.decode("utf-8-sig")
     except ImportFailure:
         raise
     except HTTPError as error:
-        # Never expose provider exception text or URLs (which may contain API credentials).
-        raise ImportFailure(429 if error.code == 429 else 422, "provider_access_unavailable") from None
+        # Read only bounded error JSON to identify quota failures; never return upstream text/URLs.
+        quota = False
+        try:
+            body = json.loads(error.read(8192))
+            reasons = body.get("error", {}).get("errors", [])
+            quota = any(e.get("reason") in {"quotaExceeded", "dailyLimitExceeded", "rateLimitExceeded"} for e in reasons)
+        except (ValueError, TypeError, AttributeError):
+            pass
+        raise ImportFailure(429 if error.code == 429 or quota else 422,
+                            "provider_quota_exceeded" if quota else "provider_access_unavailable") from None
     except (URLError, TimeoutError, ValueError, OSError):
         raise ImportFailure(502, "provider_unavailable") from None
+
+
+def read_json(url: str, headers: dict | None = None) -> dict:
+    try:
+        result = json.loads(read_text(url, headers))
+        if not isinstance(result, dict):
+            raise ValueError()
+        return result
+    except (ValueError, TypeError):
+        raise ImportFailure(502, "invalid_provider_response") from None
+
+
+def caption_text(vtt: str) -> str:
+    """Remove only WEBVTT timing/markup; do not summarize or invent spoken recipe details."""
+    lines = []
+    for block in re.split(r"\n\s*\n", vtt.replace("\r\n", "\n")):
+        cue = block.strip().splitlines()
+        if not cue or cue[0].startswith(("WEBVTT", "NOTE", "STYLE", "REGION")):
+            continue
+        timing = next((i for i, line in enumerate(cue) if "-->" in line), None)
+        if timing is None:
+            continue
+        # Numeric cue identifiers before timing are omitted; numeric spoken text is preserved.
+        for raw in cue[timing + 1:]:
+            line = html.unescape(re.sub(r"<[^>]*>", "", raw)).strip()
+            if line and (not lines or lines[-1] != line):
+                lines.append(line)
+    text = "\n".join(lines)
+    if len(text) > 40_000:
+        raise ImportFailure(422, "source_text_too_large")
+    return text
+
+
+def authorized_youtube_captions(video: str, token: str) -> str:
+    headers = {"Authorization": "Bearer " + token}
+    tracks = read_json("https://www.googleapis.com/youtube/v3/captions?" + urlencode({"part": "snippet", "videoId": video}), headers)
+    available = [track for track in tracks.get("items", []) if not track.get("snippet", {}).get("isDraft", False)]
+    language = os.environ.get("YOUTUBE_CAPTION_LANGUAGE", "en")
+    available.sort(key=lambda track: track.get("snippet", {}).get("language") != language)
+    if not available:
+        return ""
+    track_id = available[0].get("id", "")
+    if not isinstance(track_id, str) or not track_id or len(track_id) > 512:
+        raise ImportFailure(502, "invalid_provider_response")
+    return caption_text(read_text("https://www.googleapis.com/youtube/v3/captions/" + quote(track_id, safe="") + "?tfmt=vtt", headers))
 
 
 HOSTS = {
@@ -76,14 +127,14 @@ def config(name: str) -> str:
     return value
 
 
-def content(text: str, title: str = "", author: str = "", image: str = "") -> dict:
+def content(text: str, title: str = "", author: str = "", image: str = "", provenance: str = "Official API source text") -> dict:
     if not isinstance(text, str) or not text.strip():
         raise ImportFailure(422, "no_recipe_text_available")
     if len(text) > 40_000:
         raise ImportFailure(422, "source_text_too_large")
     # Image rights are a deployment decision, not something an API response proves.
     permitted_image = image if os.environ.get("RECIPEBOOK_ALLOW_IMAGES") == "true" and isinstance(image, str) and image.startswith("https://") else ""
-    return {"text": text, "title": title[:200] if isinstance(title, str) else "", "author": author[:300] if isinstance(author, str) else "", "imageUrl": permitted_image}
+    return {"text": text, "title": title[:200] if isinstance(title, str) else "", "author": author[:300] if isinstance(author, str) else "", "imageUrl": permitted_image, "provenance": provenance}
 
 
 class YouTubeAdapter:
@@ -97,8 +148,15 @@ class YouTubeAdapter:
             video = match[1] if match else ""
         if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video):
             raise ImportFailure(422, "unsupported_video_url")
-        query = urlencode({"part": "snippet", "id": video, "key": config("YOUTUBE_API_KEY")})
-        data = read_json("https://www.googleapis.com/youtube/v3/videos?" + query)
+        token = os.environ.get("YOUTUBE_OAUTH_ACCESS_TOKEN", "")
+        key = os.environ.get("YOUTUBE_API_KEY", "")
+        if not key and not token:
+            raise ImportFailure(503, "platform_not_configured")
+        params = {"part": "snippet", "id": video}
+        if key:
+            params["key"] = key
+        headers = {"Authorization": "Bearer " + token} if token else {}
+        data = read_json("https://www.googleapis.com/youtube/v3/videos?" + urlencode(params), headers)
         items = data.get("items", [])
         if not items:
             raise ImportFailure(422, "video_unavailable")
@@ -106,7 +164,18 @@ class YouTubeAdapter:
         # Data API does not grant download access to arbitrary video captions/transcripts.
         thumbnails = snippet.get("thumbnails") or {}
         image = next((thumbnails[size].get("url", "") for size in ("maxres", "standard", "high", "medium", "default") if isinstance(thumbnails.get(size), dict)), "")
-        return content(snippet.get("description", ""), snippet.get("title", ""), snippet.get("channelTitle", ""), image)
+        description = snippet.get("description") or ""
+        transcript = ""
+        if token:
+            try:
+                transcript = authorized_youtube_captions(video, token)
+            except ImportFailure:
+                # An accessible description may still be useful if owner caption access is denied.
+                if not description.strip():
+                    raise
+        text = "\n\n".join(part for part in (description, transcript) if part.strip())
+        provenance = ("Official YouTube description + authorized captions" if description.strip() else "Official YouTube authorized captions") if transcript else "Official API source text"
+        return content(text, snippet.get("title", ""), snippet.get("channelTitle", ""), image, provenance)
 
 
 class PinterestAdapter:

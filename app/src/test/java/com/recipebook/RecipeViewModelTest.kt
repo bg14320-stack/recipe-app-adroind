@@ -58,7 +58,7 @@ class RecipeViewModelTest {
         val vm = RecipeViewModel(Repository()); vm.showImport(); vm.automatic(link); advanceUntilIdle()
         assertEquals(RecipeScreen.IMPORT, vm.state.value.screen)
         assertNull(vm.state.value.draft)
-        assertTrue(vm.state.value.error.contains("Paste source text"))
+        assertEquals("service_not_configured", vm.state.value.automatic.issue!!.code)
     }
     @Test fun `leaving import cancels pending operation`() = runTest(dispatcher) {
         val vm = RecipeViewModel(Repository()); vm.parse("Egg\nIngredients:\n1 egg\nInstructions:\nCook.", link)

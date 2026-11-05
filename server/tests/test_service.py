@@ -65,6 +65,60 @@ class ProviderTests(unittest.TestCase):
         with self.assertRaises(s.ImportFailure): s.content(" ")
 
 
+class CaptionTests(unittest.TestCase):
+    def test_webvtt_keeps_spoken_numbers_and_drops_only_cue_metadata(self):
+        vtt = "WEBVTT\n\n17\n00:00:01.000 --> 00:00:03.000\nIngredients:\n2\neggs\n\n18\n00:00:03.000 --> 00:00:06.000\nInstructions:\n<v Cook>Beat &amp; cook.</v>\n"
+        self.assertEqual("Ingredients:\n2\neggs\nInstructions:\nBeat & cook.", s.caption_text(vtt))
+
+    @patch.dict(os.environ, {"YOUTUBE_OAUTH_ACCESS_TOKEN": "owner-oauth-fixture"}, clear=True)
+    @patch.object(s, "read_text", return_value="WEBVTT\n\n00:00:01.000 --> 00:00:04.000\nIngredients:\n2 eggs\nInstructions:\nCook.\n")
+    @patch.object(s, "read_json")
+    def test_owner_authorized_caption_download_is_a_real_adapter_path(self, read_json, read_text):
+        read_json.side_effect = [
+            {"items": [{"snippet": {"title": "Eggs", "description": "", "channelTitle": "Owner"}}]},
+            {"items": [{"id": "owner-track", "snippet": {"language": "en", "isDraft": False}}]},
+        ]
+        result = s.extract("https://youtube.com/watch?v=abcdefghijk")
+        self.assertIn("2 eggs", result["text"])
+        self.assertEqual("Official YouTube authorized captions", result["provenance"])
+        self.assertEqual("https://www.googleapis.com/youtube/v3/captions/owner-track?tfmt=vtt", read_text.call_args.args[0])
+        self.assertEqual({"Authorization": "Bearer owner-oauth-fixture"}, read_text.call_args.args[1])
+
+    @patch.dict(os.environ, {"YOUTUBE_API_KEY": "key-fixture"}, clear=True)
+    @patch.object(s, "authorized_youtube_captions")
+    @patch.object(s, "read_json", return_value={"items": [{"snippet": {"description": "Ingredients:\n2 eggs\nInstructions:\nCook."}}]})
+    def test_api_key_does_not_grant_arbitrary_transcript_access(self, read_json, captions):
+        s.extract("https://youtu.be/abcdefghijk")
+        captions.assert_not_called()
+
+    @patch.dict(os.environ, {"YOUTUBE_OAUTH_ACCESS_TOKEN": "owner-oauth-fixture"}, clear=True)
+    @patch.object(s, "authorized_youtube_captions", side_effect=s.ImportFailure(422, "provider_access_unavailable"))
+    @patch.object(s, "read_json", return_value={"items": [{"snippet": {"description": "Ingredients:\n2 eggs\nInstructions:\nCook."}}]})
+    def test_denied_captions_preserve_accessible_description(self, read_json, captions):
+        result = s.extract("https://youtu.be/abcdefghijk")
+        self.assertIn("2 eggs", result["text"])
+        self.assertEqual("Official API source text", result["provenance"])
+
+    @patch.dict(os.environ, {"YOUTUBE_OAUTH_ACCESS_TOKEN": "owner-oauth-fixture"}, clear=True)
+    @patch.object(s, "authorized_youtube_captions", side_effect=s.ImportFailure(422, "provider_access_unavailable"))
+    @patch.object(s, "read_json", return_value={"items": [{"snippet": {"description": ""}}]})
+    def test_no_description_and_denied_caption_access_fails_clearly(self, read_json, captions):
+        with self.assertRaises(s.ImportFailure) as result:
+            s.extract("https://youtu.be/abcdefghijk")
+        self.assertEqual("provider_access_unavailable", result.exception.code)
+
+    @patch.object(s, "build_opener")
+    def test_quota_errors_are_mapped_without_leaking_provider_message(self, opener):
+        from urllib.error import HTTPError
+        from io import BytesIO
+        error = HTTPError("https://www.googleapis.com/youtube/v3/videos", 403, "private upstream details", {},
+                          BytesIO(b'{"error":{"errors":[{"reason":"quotaExceeded"}]}}'))
+        opener.return_value.open.side_effect = error
+        with self.assertRaises(s.ImportFailure) as result: s.read_json("https://www.googleapis.com/youtube/v3/videos")
+        self.assertEqual(429, result.exception.status)
+        self.assertEqual("provider_quota_exceeded", result.exception.code)
+
+
 class HttpTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

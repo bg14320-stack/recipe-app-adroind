@@ -5,6 +5,8 @@ import android.os.Looper
 import androidx.lifecycle.ViewModelProvider
 import com.recipebook.ui.ImportStatus
 import com.recipebook.ui.ImportViewModel
+import com.recipebook.ui.RecipeViewModel
+import com.recipebook.ui.AutomaticStage
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -29,6 +31,9 @@ class ShareIntentTest {
             assertTrue(vm.state.value.status is ImportStatus.Validated)
             assertEquals("https://youtu.be/abcdefghijk", vm.state.value.input)
             assertFalse(controller.get().intent.hasExtra(Intent.EXTRA_TEXT))
+            val catalog = ViewModelProvider(controller.get())[RecipeViewModel::class.java]
+            assertEquals(AutomaticStage.FAILED, catalog.state.value.automatic.stage)
+            assertEquals("service_not_configured", catalog.state.value.automatic.issue!!.code)
         } finally { controller.pause().stop().destroy() }
     }
 
@@ -40,6 +45,7 @@ class ShareIntentTest {
             shadowOf(Looper.getMainLooper()).idle()
             val vm = ViewModelProvider(controller.get())[ImportViewModel::class.java]
             assertTrue(vm.state.value.status is ImportStatus.Error)
+            assertEquals("invalid_url", ViewModelProvider(controller.get())[RecipeViewModel::class.java].state.value.automatic.issue!!.code)
         } finally { controller.pause().stop().destroy() }
     }
 
